@@ -285,21 +285,47 @@ var
   I, J: Integer;
   PendingLang: string;
   Lang: string;
-  CommentText: string;
+  TextBlockLang: string;
   LineStarts: TArray<Integer>;
+
+  procedure ApplyBlockComment(const CommentText: string);
+  var
+    Words: TArray<string>;
+  begin
+    if not CommentText.StartsWith('$') then
+    begin
+      if TryExtractLanguage(CommentText, Lang) then
+        PendingLang := Lang;
+      Exit;
+    end;
+
+    Words := CommentText.Split([' ', #9, #13, #10], TStringSplitOptions.ExcludeEmpty);
+    if not SameText(Words[0], '$TEXTBLOCK') then
+      Exit;
+
+    TextBlockLang := '';
+    if Length(Words) = 3 then
+      TextBlockLang := LowerCase(Words[2]);
+  end;
+
 begin
   PendingLang := '';
+  TextBlockLang := '';
   LineStarts := BuildLineStarts(Source);
   I := 1;
   while I <= Length(Source) do
   begin
-    if IsTripleQuoteAt(Source, I) then
+    if IsTripleQuoteAt(Source, I) and (I + 3 <= Length(Source)) and
+      CharInSet(Source[I + 3], [#13, #10]) then
     begin
       J := I + 3;
       while (J <= Length(Source)) and not IsTripleQuoteAt(Source, J) do
         Inc(J);
-      if PendingLang <> '' then
-        AddHighlightedString(Source, LineStarts, PendingLang, I + 3, J, Tokens);
+      Lang := PendingLang;
+      if Lang = '' then
+        Lang := TextBlockLang;
+      if Lang <> '' then
+        AddHighlightedString(Source, LineStarts, Lang, I + 3, J, Tokens);
       PendingLang := '';
       if J <= Length(Source) then
         I := J + 3
@@ -315,10 +341,7 @@ begin
         Inc(J);
       if J <= Length(Source) then
       begin
-        CommentText := Copy(Source, I + 1, J - I - 1);
-        if (CommentText <> '') and (CommentText[1] <> '$') and
-          TryExtractLanguage(CommentText, Lang) then
-          PendingLang := Lang;
+        ApplyBlockComment(Copy(Source, I + 1, J - I - 1));
         I := J + 1;
         Continue;
       end;
@@ -331,9 +354,7 @@ begin
         Inc(J);
       if J + 1 <= Length(Source) then
       begin
-        CommentText := Copy(Source, I + 2, J - I - 2);
-        if TryExtractLanguage(CommentText, Lang) then
-          PendingLang := Lang;
+        ApplyBlockComment(Copy(Source, I + 2, J - I - 2));
         I := J + 2;
         Continue;
       end;
@@ -344,8 +365,7 @@ begin
       J := I + 2;
       while (J <= Length(Source)) and not CharInSet(Source[J], [#13, #10]) do
         Inc(J);
-      CommentText := Copy(Source, I + 2, J - I - 2);
-      if TryExtractLanguage(CommentText, Lang) then
+      if TryExtractLanguage(Copy(Source, I + 2, J - I - 2), Lang) then
         PendingLang := Lang;
       I := J;
       Continue;
